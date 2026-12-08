@@ -1,11 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Express } from 'express';
 import { AppModule } from './app.module.js';
 
-type HttpHandler = (req: IncomingMessage, res: ServerResponse) => unknown;
-
-let cachedHandler: HttpHandler | undefined;
+let cachedServerPromise: Promise<Express> | null = null;
 
 async function createApp() {
   const app = await NestFactory.create(AppModule);
@@ -21,24 +20,29 @@ async function createApp() {
   return app;
 }
 
+function getServer(): Promise<Express> {
+  if (!cachedServerPromise) {
+    cachedServerPromise = (async () => {
+      const app = await createApp();
+      await app.init();
+      return app.getHttpAdapter().getInstance() as Express;
+    })().catch((err) => {
+      cachedServerPromise = null;
+      throw err;
+    });
+  }
+  return cachedServerPromise;
+}
+
 export default async function handler(
   req: IncomingMessage,
   res: ServerResponse,
 ) {
-  if (!cachedHandler) {
-    const app = await createApp();
-    await app.init();
-    cachedHandler = app.getHttpAdapter().getInstance() as HttpHandler;
-  }
-
-  return cachedHandler(req, res);
-}
-
-async function bootstrap() {
-  const app = await createApp();
-  await app.listen(process.env.PORT ?? 3000);
+  const server = await getServer();
+  server(req, res);
 }
 
 if (!process.env.VERCEL) {
-  void bootstrap();
+  const app = await createApp();
+  await app.listen(process.env.PORT ?? 3000);
 }
