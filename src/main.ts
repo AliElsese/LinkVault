@@ -39,10 +39,17 @@ export default async function handler(
   res: ServerResponse,
 ) {
   const server = await getServer();
-  server(req, res);
+  await new Promise<void>((resolve, reject) => {
+    res.on('finish', resolve);
+    res.on('close', resolve);
+    res.on('error', reject);
+    server(req, res);
+  });
 }
 
 if (!process.env.VERCEL) {
-  const app = await createApp();
-  await app.listen(process.env.PORT ?? 3000);
+  void (async () => {
+    const app = await createApp();
+    await app.listen(process.env.PORT ?? 3000);
+  })();
 }
